@@ -1,0 +1,68 @@
+{{- range $slot := list "blue" "green" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: delivery-{{ $slot }}
+spec:
+  selector:
+    matchLabels: {app: delivery, slot: {{ $slot }}}
+  template:
+    metadata:
+      labels: {app: delivery, slot: {{ $slot }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: {{ index $.Values.images $slot | quote }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /, port: http}
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            initialDelaySeconds: 15
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: delivery-{{ $slot }}}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: delivery-{{ $slot }}}
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 65}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: delivery-{{ $slot }}}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: delivery, slot: {{ $slot }}}
+{{- end }}
+{{- if not (has .Values.active (list "blue" "green")) }}{{ fail "active must be blue or green" }}{{ end }}
+{{- range $name, $color := dict "live" .Values.active "preview" (ternary "green" "blue" (eq .Values.active "blue")) }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: delivery-{{ $name }}}
+spec:
+  selector: {app: delivery, slot: {{ $color }}}
+  ports: [{port: 80, targetPort: http}]
+{{- end }}

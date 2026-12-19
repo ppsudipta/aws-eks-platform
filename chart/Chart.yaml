@@ -1,0 +1,4 @@
+apiVersion: v2
+name: delivery
+version: 0.1.0
+description: Blue and green HTTP slots with independent autoscaling

@@ -1,0 +1,4 @@
+active: blue
+images:
+  blue: nginxinc/nginx-unprivileged:stable-alpine
+  green: nginxinc/nginx-unprivileged:stable-alpine

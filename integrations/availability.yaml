@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: delivery-availability
+  namespace: delivery
+  labels: {release: monitoring}
+spec:
+  groups:
+    - name: delivery
+      rules:
+        - alert: DeliverySlotDegraded
+          expr: kube_deployment_status_replicas_available{namespace="delivery",deployment=~"delivery-(blue|green)"} < 2
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "Inspect the slot before promoting traffic"

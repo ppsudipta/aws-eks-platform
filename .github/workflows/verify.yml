@@ -1,0 +1,45 @@
+name: Platform checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: |
+          terraform init -backend=false
+          terraform validate
+          terraform test
+      - uses: azure/setup-helm@v4
+      - run: |
+          helm lint chart
+          if helm template delivery chart --set active=red; then exit 1; fi
+      - uses: helm/kind-action@v1
+      - name: Deploy both slots, promote and roll back
+        run: |
+          for slot in blue green blue; do
+            helm upgrade --install delivery chart --set active=$slot --wait --timeout 3m
+            test "$(kubectl get svc delivery-live -o jsonpath='{.spec.selector.slot}')" = "$slot"
+            for svc in live preview; do
+              kubectl port-forward svc/delivery-$svc 18080:80 >/tmp/pf.log 2>&1 &
+              pid=$!
+              curl --retry 8 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/
+              kill "$pid"
+              wait "$pid" || true
+            done
+          done
+  publish:
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v0.1.0 ')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish verified snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.1.0 · Verified engineering reference" --notes "Reproducible engineering project. See the README for design trade-offs and scope. Validation run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
