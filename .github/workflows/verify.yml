@@ -13,7 +13,7 @@ jobs:
           terraform init -backend=false
           terraform validate
           terraform test
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - run: |
           helm lint chart
           if helm template delivery chart --set active=red; then exit 1; fi
